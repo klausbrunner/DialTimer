@@ -1,0 +1,44 @@
+import Foundation
+
+struct TimerSettings: Codable, Equatable {
+    private static let key = "timerSettings"
+    static let finishSoundPlayCounts = 1...10
+
+    var duration = "15"
+    var taskLabel = ""
+    var rounds = 1
+    var breakMinutes = 0
+    var displayStyle = TimerDisplayStyle.disc
+    var dialMinutes = 60
+    var showDigits = true
+    var colourWarning = false
+    var warnAtMinute = true
+    var ticking = false
+    var keepAwake = true
+    var desktopNotifications = false
+    var warningSound = "Tink"
+    var finishSound = "Glass"
+    private var savedFinishSoundPlays: Int?
+    var volume = 1.0
+
+    var finishSoundPlays: Int {
+        get {
+            guard let savedFinishSoundPlays,
+                  Self.finishSoundPlayCounts.contains(savedFinishSoundPlays) else { return 3 }
+            return savedFinishSoundPlays
+        }
+        set { savedFinishSoundPlays = newValue }
+    }
+
+    static func load() -> Self {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let settings = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        return settings
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: Self.key)
+        }
+    }
+}
