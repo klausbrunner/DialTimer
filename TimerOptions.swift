@@ -40,7 +40,7 @@ struct TimerOptions: View {
                 ForEach(TimerDisplayStyle.allCases) { Text($0.title).tag($0) }
             }
             Picker("Dial scale", selection: $settings.dialMinutes) {
-                ForEach(MinuteDial.standardScales, id: \.self) { Text("\($0) min").tag($0) }
+                ForEach(MinuteDial.standardScales, id: \.self) { Text(MinuteDial.scaleLabel(for: $0)).tag($0) }
             }
             .disabled(settings.displayStyle != .disc)
             .help("The dial uses a larger scale when the timer exceeds this duration.")
@@ -55,7 +55,8 @@ struct TimerOptions: View {
         VStack(alignment: .leading, spacing: 10) {
             Stepper("Rounds: \(settings.rounds)", value: $settings.rounds, in: 1...99)
                 .disabled(!canEditRotation)
-            Stepper("Break between rounds: \(settings.breakMinutes) min", value: $settings.breakMinutes, in: 0...60)
+            Stepper("Break between rounds: \(settings.breakMinutes) min", value: $settings.breakMinutes,
+                    in: 0...TimerSettings.maximumBreakMinutes)
                 .disabled(settings.rounds == 1 || !canEditRotation)
             Text(canEditRotation
                  ? "Each round uses the timer’s set duration. A zero-minute break starts the next round immediately."

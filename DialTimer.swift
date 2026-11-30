@@ -143,7 +143,12 @@ struct TimerView: View {
         } else if timer.phase == .paused {
             Text("Paused").foregroundStyle(.secondary)
         } else if timer.phase == .ready && session.durationSeconds == nil {
-            Text("Enter minutes or m:ss, for example 5 or 1:30.").foregroundStyle(.secondary)
+            Text("Enter minutes, m:ss or h:mm:ss, up to \(maximumTimerHours) hours.")
+                .foregroundStyle(.secondary)
+        }
+        if canEditDuration && session.exceedsSequenceLimit {
+            Text("The rounds and breaks must fit within \(maximumTimerHours) hours.")
+                .foregroundStyle(.secondary)
         }
         if timer.wakeUnavailable {
             Text("macOS could not keep the display awake.").foregroundStyle(.orange)
@@ -184,7 +189,7 @@ struct TimerView: View {
                 Text(primaryActionTitle).frame(maxWidth: buttonWidth)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(canEditDuration && session.durationSeconds == nil)
+            .disabled(canEditDuration && (session.durationSeconds == nil || session.exceedsSequenceLimit))
             .keyboardShortcut(.space, modifiers: [])
             HStack(spacing: 8) {
                 Button {
@@ -242,24 +247,25 @@ struct TimerView: View {
             Button("−1 min") { adjust(by: -60) }
                 .fixedSize()
                 .help("Take away one minute.")
-            TextField("min or m:ss", text: settingsBinding.duration)
+            TextField("Duration", text: settingsBinding.duration)
                 .frame(width: 65)
                 .multilineTextAlignment(.center)
-                .accessibilityLabel("Duration in minutes or minutes and seconds")
-                .help("Enter minutes or m:ss")
+                .accessibilityLabel("Duration")
+                .help("Enter minutes, m:ss or h:mm:ss.")
                 .focused($editingDuration)
                 .disabled(!canEditDuration)
                 .onSubmit { if canEditDuration { toggleTimer() } }
             Button("+1 min") { adjust(by: 60) }
                 .fixedSize()
-                .help("Add one minute.")
+                .disabled(!session.canIncreaseDuration)
+                .help("Add up to one minute within the \(maximumTimerHours)-hour limit.")
         }
     }
 
     private var presets: some View {
         Menu("Presets") {
-            ForEach([1, 2, 3, 5, 10, 15, 20, 30, 45, 60], id: \.self) { minutes in
-                Button("\(minutes) min") { setDuration(minutes * 60) }
+            ForEach([1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120, 240, 480], id: \.self) { minutes in
+                Button(MinuteDial.scaleLabel(for: minutes)) { setDuration(minutes * 60) }
             }
         }
         .fixedSize()

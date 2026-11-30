@@ -28,14 +28,31 @@ final class TimerSession {
         countdown.phase == .ready || countdown.phase == .finished
     }
 
+    var exceedsSequenceLimit: Bool {
+        guard let durationSeconds else { return false }
+        return Countdown.sequenceSeconds(workSeconds: durationSeconds, rounds: settings.rounds,
+                                         breakSeconds: breakSeconds) > maximumTimerSeconds
+    }
+
+    var canIncreaseDuration: Bool {
+        canEditDuration ? editableDurationSeconds < maximumTimerSeconds : countdown.canExtend
+    }
+
+    private var editableDurationSeconds: Int { timerSeconds(settings.duration, clampingToLimit: true) ?? 0 }
+    private var breakSeconds: Int { min(TimerSettings.maximumBreakMinutes, max(0, settings.breakMinutes)) * 60 }
+
     func setDuration(_ seconds: Int) {
         if countdown.phase == .finished { reset() }
-        settings.duration = seconds.isMultiple(of: 60) ? String(seconds / 60) : timeString(seconds)
+        let duration = min(maximumTimerSeconds, max(1, seconds))
+        settings.duration = duration < 3_600 && duration.isMultiple(of: 60)
+            ? String(duration / 60)
+            : timeString(duration)
     }
 
     func adjust(by seconds: Int) {
         if canEditDuration {
-            setDuration(min(maximumTimerSeconds, max(1, (durationSeconds ?? 0) + seconds)))
+            let offset = max(-maximumTimerSeconds, min(maximumTimerSeconds, seconds))
+            setDuration(editableDurationSeconds + offset)
         } else {
             countdown.adjust(by: seconds)
         }
@@ -48,10 +65,9 @@ final class TimerSession {
         case .paused:
             countdown.resume()
         case .ready, .finished:
-            guard let durationSeconds else { return }
+            guard let durationSeconds, !exceedsSequenceLimit else { return }
             TimerSounds.shared.stopFinish()
-            countdown.start(seconds: durationSeconds, rounds: settings.rounds,
-                            breakSeconds: settings.breakMinutes * 60)
+            countdown.start(seconds: durationSeconds, rounds: settings.rounds, breakSeconds: breakSeconds)
         }
     }
 

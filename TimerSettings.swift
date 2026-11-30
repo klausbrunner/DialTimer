@@ -3,13 +3,14 @@ import Foundation
 struct TimerSettings: Codable, Equatable {
     private static let key = "timerSettings"
     static let finishSoundPlayCounts = 1...10
+    static let maximumBreakMinutes = 60
 
     var duration = "15"
     var taskLabel = ""
     var rounds = 1
     var breakMinutes = 0
     var displayStyle = TimerDisplayStyle.disc
-    var dialMinutes = 60
+    var dialMinutes = MinuteDial.defaultScaleMinutes
     var showDigits = true
     var colourWarning = false
     var warnAtMinute = true
@@ -32,7 +33,12 @@ struct TimerSettings: Codable, Equatable {
 
     static func load() -> Self {
         guard let data = UserDefaults.standard.data(forKey: key),
-              let settings = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+              var settings = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        if timerSeconds(settings.duration) == nil,
+           timerSeconds(settings.duration, clampingToLimit: true) == maximumTimerSeconds {
+            settings.duration = timeString(maximumTimerSeconds)
+            settings.save()
+        }
         return settings
     }
 

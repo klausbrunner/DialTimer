@@ -8,7 +8,8 @@ enum TimerDisplayStyle: String, Codable, CaseIterable, Identifiable {
 }
 
 struct MinuteDial: View {
-    static let standardScales = [5, 15, 30, 60]
+    nonisolated static let defaultScaleMinutes = 60
+    static let standardScales = [5, 15, 30, defaultScaleMinutes, 120, 240, 480, 720, maximumTimerMinutes]
     static let red = Color(red: 0.86, green: 0.09, blue: 0.19)
     private static let fullTurn = 2 * Double.pi
 
@@ -16,10 +17,12 @@ struct MinuteDial: View {
     let scaleMinutes: Int
     var tint = red
 
-    static func scale(for seconds: Int, preferred: Int = 60) -> Int {
-        let minimum = max(seconds, preferred * 60)
-        return standardScales.first { $0 * 60 >= minimum }
-            ?? 60 * ((minimum + 3599) / 3600)
+    static func scale(for seconds: Int, preferred: Int = defaultScaleMinutes) -> Int {
+        standardScales.first { $0 >= preferred && $0 * 60 >= seconds } ?? maximumTimerMinutes
+    }
+
+    static func scaleLabel(for minutes: Int) -> String {
+        minutes > defaultScaleMinutes ? "\(minutes / 60) h" : "\(minutes) min"
     }
 
     static func minutes(at point: CGPoint, side: CGFloat, scale: Int) -> Int? {
@@ -30,7 +33,7 @@ struct MinuteDial: View {
         let angle = atan2(-x, -y)
         let sweep = angle > 0 ? angle : angle + fullTurn
         let minutes = Int((sweep * Double(scale) / fullTurn).rounded())
-        return max(1, min(999, minutes))
+        return max(1, min(maximumTimerMinutes, minutes))
     }
 
     var body: some View {
@@ -43,6 +46,7 @@ struct MinuteDial: View {
             let discRadius = 0.76 * radius
             let ink = Color(red: 0.12, green: 0.13, blue: 0.15)
             let scale = markings
+            let labelSize = radius * (scaleMinutes > Self.defaultScaleMinutes ? 0.09 : 0.105)
 
             func point(_ angle: Double, _ distance: CGFloat) -> CGPoint {
                 CGPoint(x: centre.x + distance * cos(angle), y: centre.y + distance * sin(angle))
@@ -84,8 +88,8 @@ struct MinuteDial: View {
 
                 guard showsLabel else { continue }
                 let minutes = mark * scaleMinutes / scale.tickCount
-                let fontSize = radius * (minutes >= 100 ? 0.083 : 0.105)
-                var label = context.resolve(Text(verbatim: String(minutes)).font(.system(size: fontSize, weight: .medium)))
+                var label = context.resolve(Text(verbatim: markingLabel(for: minutes))
+                    .font(.system(size: labelSize, weight: .medium)))
                 label.shading = .color(ink)
                 context.draw(label, at: point(angle, radius * 0.902))
             }
@@ -104,8 +108,19 @@ struct MinuteDial: View {
         case 5: (20, 4)
         case 15: (30, 6)
         case 30: (30, 3)
+        case 120, 240: (24, 6)
+        case 480: (32, 4)
+        case 720: (48, 8)
+        case maximumTimerMinutes: (48, 6)
         default: (60, 5)
         }
+    }
+
+    private func markingLabel(for minutes: Int) -> String {
+        guard scaleMinutes > Self.defaultScaleMinutes, minutes > 0 else { return String(minutes) }
+        let (hours, remainder) = minutes.quotientAndRemainder(dividingBy: 60)
+        if remainder == 0 { return "\(hours)h" }
+        return hours == 0 ? "½h" : "\(hours)½h"
     }
 }
 
