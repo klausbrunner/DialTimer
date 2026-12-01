@@ -8,8 +8,21 @@ enum TimerDisplayStyle: String, Codable, CaseIterable, Identifiable {
 }
 
 struct MinuteDial: View {
-    nonisolated static let defaultScaleMinutes = 60
-    static let standardScales = [5, 15, 30, defaultScaleMinutes, 120, 240, 480, 720, maximumTimerMinutes]
+    private nonisolated static let hourScale = (minutes: 60, tickCount: 60, labelEvery: 5)
+    private static let scales: [(minutes: Int, tickCount: Int, labelEvery: Int)] = [
+        (5, 20, 4),
+        (15, 30, 6),
+        (30, 30, 3),
+        hourScale,
+        (120, 24, 6),
+        (240, 24, 6),
+        (480, 32, 4),
+        (720, 48, 8),
+        (maximumTimerMinutes, 48, 6),
+    ]
+
+    nonisolated static let defaultScaleMinutes = hourScale.minutes
+    static let standardScales = scales.map(\.minutes)
     static let red = Color(red: 0.86, green: 0.09, blue: 0.19)
     private static let fullTurn = 2 * Double.pi
 
@@ -22,7 +35,10 @@ struct MinuteDial: View {
     }
 
     static func scaleLabel(for minutes: Int) -> String {
-        minutes > defaultScaleMinutes ? "\(minutes / 60) h" : "\(minutes) min"
+        if minutes > defaultScaleMinutes && minutes.isMultiple(of: 60) {
+            return "\(minutes / 60) h"
+        }
+        return "\(minutes) min"
     }
 
     static func minutes(at point: CGPoint, side: CGFloat, scale: Int) -> Int? {
@@ -45,7 +61,7 @@ struct MinuteDial: View {
             let handAngle = -.pi / 2 - Self.fullTurn * fraction
             let discRadius = 0.76 * radius
             let ink = Color(red: 0.12, green: 0.13, blue: 0.15)
-            let scale = markings
+            let scale = Self.scales.first { $0.minutes == scaleMinutes } ?? Self.hourScale
             let labelSize = radius * (scaleMinutes > Self.defaultScaleMinutes ? 0.09 : 0.105)
 
             func point(_ angle: Double, _ distance: CGFloat) -> CGPoint {
@@ -101,19 +117,6 @@ struct MinuteDial: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
-    }
-
-    private var markings: (tickCount: Int, labelEvery: Int) {
-        switch scaleMinutes {
-        case 5: (20, 4)
-        case 15: (30, 6)
-        case 30: (30, 3)
-        case 120, 240: (24, 6)
-        case 480: (32, 4)
-        case 720: (48, 8)
-        case maximumTimerMinutes: (48, 6)
-        default: (60, 5)
-        }
     }
 
     private func markingLabel(for minutes: Int) -> String {

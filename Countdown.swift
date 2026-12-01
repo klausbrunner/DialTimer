@@ -9,20 +9,45 @@ let maximumTimerHours = 24
 let maximumTimerMinutes = maximumTimerHours * 60
 let maximumTimerSeconds = maximumTimerMinutes * 60
 
-func timerSeconds(_ text: String, clampingToLimit: Bool = false) -> Int? {
-    let duration = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let match = duration.wholeMatch(of: /([0-9]+)(?::([0-5][0-9])(?::([0-5][0-9]))?)?/),
-          let leading = Int(match.1) else { return nil }
-    let middle = match.2.flatMap { Int($0) } ?? 0
-    let last = match.3.flatMap { Int($0) }
-    let unit = last == nil ? 60 : 3_600
-    let extraSeconds = if let last { middle * 60 + last } else { middle }
-    guard leading <= maximumTimerSeconds / unit else {
-        return clampingToLimit ? maximumTimerSeconds : nil
+enum DurationInput {
+    case invalid
+    case exceedsLimit
+    case valid(Int)
+
+    init(_ text: String) {
+        let duration = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = duration.wholeMatch(of: /([0-9]+)(?::([0-5][0-9])(?::([0-5][0-9]))?)?/),
+              let leading = Int(match.1) else {
+            self = .invalid
+            return
+        }
+        let middle = match.2.flatMap { Int($0) } ?? 0
+        let last = match.3.flatMap { Int($0) }
+        let unit = last == nil ? 60 : 3_600
+        guard leading <= maximumTimerSeconds / unit else {
+            self = .exceedsLimit
+            return
+        }
+        let extraSeconds = if let last { middle * 60 + last } else { middle }
+        let total = leading * unit + extraSeconds
+        self = switch total {
+        case 0: .invalid
+        case 1...maximumTimerSeconds: .valid(total)
+        default: .exceedsLimit
+        }
     }
-    let seconds = leading * unit + extraSeconds
-    if seconds > maximumTimerSeconds { return clampingToLimit ? maximumTimerSeconds : nil }
-    return seconds > 0 ? seconds : nil
+
+    var seconds: Int? {
+        if case .valid(let seconds) = self { seconds } else { nil }
+    }
+
+    var editableSeconds: Int {
+        switch self {
+        case .invalid: 0
+        case .exceedsLimit: maximumTimerSeconds
+        case .valid(let seconds): seconds
+        }
+    }
 }
 
 func timeString(_ seconds: Int) -> String {
@@ -30,6 +55,24 @@ func timeString(_ seconds: Int) -> String {
         return String(format: "%d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60)
     }
     return String(format: "%d:%02d", seconds / 60, seconds % 60)
+}
+
+struct TimerSequence {
+    static let roundCounts = 1...99
+
+    let workSeconds: Int
+    let rounds: Int
+    let breakSeconds: Int
+
+    init(workSeconds: Int, rounds: Int = 1, breakSeconds: Int = 0) {
+        // Bound each component so even a sequence that exceeds the limit cannot overflow.
+        self.workSeconds = min(maximumTimerSeconds + 1, max(0, workSeconds))
+        self.rounds = min(Self.roundCounts.upperBound, max(Self.roundCounts.lowerBound, rounds))
+        self.breakSeconds = min(maximumTimerSeconds + 1, max(0, breakSeconds))
+    }
+
+    var totalSeconds: Int { workSeconds * rounds + breakSeconds * (rounds - 1) }
+    var exceedsLimit: Bool { totalSeconds > maximumTimerSeconds }
 }
 
 @MainActor
@@ -79,7 +122,6 @@ private final class DisplayWakeLock {
 @MainActor @Observable
 final class Countdown {
     static let finishWakeGraceSeconds = 30
-    private static let maximumRounds = 99
 
     private enum MinuteWarning { case waiting, armed, played }
 
@@ -89,8 +131,8 @@ final class Countdown {
     private(set) var duration = 0
     private(set) var wakeUnavailable = false
     private(set) var round = 1
-    private(set) var rounds = 1
     private(set) var isBreak = false
+    var rounds: Int { sequence.rounds }
     var canExtend: Bool {
         (phase == .running || phase == .paused) && extensionBudget > .zero
     }
@@ -105,8 +147,7 @@ final class Countdown {
         }
     }
 
-    @ObservationIgnored private var workDuration = 0
-    @ObservationIgnored private var breakDuration = 0
+    private var sequence = TimerSequence(workSeconds: 0)
     @ObservationIgnored private var deadline: ContinuousClock.Instant?
     @ObservationIgnored private var timeLeft = Duration.zero
     private var extensionBudget = Duration.zero
@@ -119,22 +160,9 @@ final class Countdown {
         self.cue = cue
     }
 
-    static func sequenceSeconds(workSeconds: Int, rounds: Int, breakSeconds: Int) -> Int {
-        let count = min(maximumRounds, max(1, rounds))
-        // Keep over-limit inputs detectable without risking overflow in the sum.
-        let work = min(maximumTimerSeconds + 1, max(0, workSeconds))
-        let rest = min(maximumTimerSeconds + 1, max(0, breakSeconds))
-        return work * count + rest * (count - 1)
-    }
-
-    func start(seconds: Int, rounds: Int = 1, breakSeconds: Int = 0,
-               now: ContinuousClock.Instant = .now) {
-        guard seconds > 0, phase != .running,
-              Self.sequenceSeconds(workSeconds: seconds, rounds: rounds, breakSeconds: breakSeconds)
-                  <= maximumTimerSeconds else { return }
-        workDuration = seconds
-        breakDuration = min(maximumTimerSeconds, max(0, breakSeconds))
-        self.rounds = min(Self.maximumRounds, max(1, rounds))
+    func start(_ sequence: TimerSequence, now: ContinuousClock.Instant = .now) {
+        guard phase != .running, sequence.workSeconds > 0, !sequence.exceedsLimit else { return }
+        self.sequence = sequence
         prepareFirstRound()
         run(now: now)
     }
@@ -145,7 +173,7 @@ final class Countdown {
     }
 
     func restart(now: ContinuousClock.Instant = .now) {
-        guard workDuration > 0 else { return }
+        guard sequence.workSeconds > 0 else { return }
         reset()
         run(now: now)
     }
@@ -156,8 +184,8 @@ final class Countdown {
         guard phase == .running || phase == .paused else { return }
 
         let offset = max(-maximumTimerSeconds, min(maximumTimerSeconds, seconds))
-        let floor = min(.seconds(1), timeLeft)
-        let adjusted = max(floor, timeLeft + .seconds(offset))
+        let minimumTimeLeft = min(.seconds(1), timeLeft)
+        let adjusted = max(minimumTimeLeft, timeLeft + .seconds(offset))
         let change = min(adjusted - timeLeft, extensionBudget)
         timeLeft += change
         extensionBudget -= change
@@ -234,19 +262,18 @@ final class Countdown {
         finishedAt = nil
         round = 1
         isBreak = false
-        duration = workDuration
-        remaining = workDuration
-        timeLeft = .seconds(workDuration)
-        let scheduled = Self.sequenceSeconds(workSeconds: workDuration, rounds: rounds, breakSeconds: breakDuration)
-        extensionBudget = .seconds(maximumTimerSeconds - scheduled)
-        minuteWarning = workDuration > 60 ? .armed : .waiting
+        duration = sequence.workSeconds
+        remaining = duration
+        timeLeft = .seconds(duration)
+        extensionBudget = .seconds(maximumTimerSeconds - sequence.totalSeconds)
+        minuteWarning = duration > 60 ? .armed : .waiting
     }
 
     private func advanceStage() -> Bool {
         guard round < rounds else { return false }
-        isBreak = !isBreak && breakDuration > 0
+        isBreak = !isBreak && sequence.breakSeconds > 0
         if !isBreak { round += 1 }
-        duration = isBreak ? breakDuration : workDuration
+        duration = isBreak ? sequence.breakSeconds : sequence.workSeconds
         minuteWarning = !isBreak && duration > 60 ? .armed : .waiting
         return true
     }

@@ -53,7 +53,7 @@ struct TimerOptions: View {
 
     private var rotationOptions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Stepper("Rounds: \(settings.rounds)", value: $settings.rounds, in: 1...99)
+            Stepper("Rounds: \(settings.rounds)", value: $settings.rounds, in: TimerSequence.roundCounts)
                 .disabled(!canEditRotation)
             Stepper("Break between rounds: \(settings.breakMinutes) min", value: $settings.breakMinutes,
                     in: 0...TimerSettings.maximumBreakMinutes)
@@ -69,9 +69,10 @@ struct TimerOptions: View {
     private var alertOptions: some View {
         VStack(alignment: .leading, spacing: 10) {
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                soundRow("1 minute left", choices: TimerSounds.warnings, selection: $settings.warningSound)
+                soundRow("1 minute left", choices: TimerSounds.warnings, selection: $settings.warningSound,
+                         preview: .minute)
                 soundRow("Time’s up", choices: TimerSounds.endings, selection: $settings.finishSound,
-                         finishPlays: settings.finishSoundPlays)
+                         preview: .finish)
             }
             Picker("Play finish sound", selection: $settings.finishSoundPlays) {
                 ForEach(TimerSettings.finishSoundPlayCounts, id: \.self) { plays in
@@ -96,7 +97,7 @@ struct TimerOptions: View {
     }
 
     private func soundRow(_ title: String, choices: [String], selection: Binding<String>,
-                          finishPlays: Int? = nil) -> some View {
+                          preview: TimerCue) -> some View {
         GridRow {
             Text(title)
             Picker(title, selection: selection) {
@@ -105,8 +106,7 @@ struct TimerOptions: View {
             .labelsHidden()
             .frame(width: 125)
             Button {
-                TimerSounds.shared.play(named: selection.wrappedValue,
-                                        volume: settings.volume, finishPlays: finishPlays)
+                TimerSounds.shared.play(preview, settings: settings)
             } label: {
                 Image(systemName: "speaker.wave.2")
             }

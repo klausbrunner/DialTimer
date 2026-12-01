@@ -21,12 +21,13 @@ struct DialTimerApp: App {
 
 struct TimerView: View {
     private enum HiddenControls { case fullScreen, locked }
+    private static let presetMinutes = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120, 240, 480]
 
     @ViewState private var session = TimerSession()
     @FocusState private var editingDuration: Bool
     @ViewState private var showOptions = false
     @ViewState private var hiddenControls: HiddenControls?
-    @ViewState private var dragScale: Int?
+    @GestureState private var dragScale: Int?
 
     private var timer: Countdown { session.countdown }
     private var settings: TimerSettings { session.settings }
@@ -121,15 +122,20 @@ struct TimerView: View {
         return MinuteDial(remaining: seconds, scaleMinutes: dialScale, tint: tint)
             .frame(width: side, height: side)
             .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { drag in
-                    guard canSetDial else { return }
-                    if dragScale == nil { dragScale = dialScale }
-                    if let minutes = MinuteDial.minutes(at: drag.location, side: side, scale: dialScale) {
-                        setDuration(minutes * 60)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($dragScale) { _, scale, _ in
+                        // Keep the scale fixed even if the selected duration crosses a scale boundary.
+                        if scale == nil { scale = dialScale }
                     }
-                }
-                .onEnded { _ in dragScale = nil })
+                    .onChanged { drag in
+                        guard let minutes = MinuteDial.minutes(at: drag.location, side: side, scale: dialScale) else {
+                            return
+                        }
+                        setDuration(minutes * 60)
+                    },
+                including: canSetDial ? .all : .none
+            )
             .help(canSetDial ? "Click or drag the dial to set whole minutes." : "Time remaining")
     }
 
@@ -264,7 +270,7 @@ struct TimerView: View {
 
     private var presets: some View {
         Menu("Presets") {
-            ForEach([1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120, 240, 480], id: \.self) { minutes in
+            ForEach(Self.presetMinutes, id: \.self) { minutes in
                 Button(MinuteDial.scaleLabel(for: minutes)) { setDuration(minutes * 60) }
             }
         }
@@ -275,7 +281,6 @@ struct TimerView: View {
     private func hideControls(_ mode: HiddenControls) {
         editingDuration = false
         showOptions = false
-        dragScale = nil
         hiddenControls = mode
     }
 

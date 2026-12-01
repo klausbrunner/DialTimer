@@ -16,20 +16,20 @@ final class TimerSounds {
     private lazy var tickPlayer = Bundle.main.url(forResource: "Tick", withExtension: "wav")
         .flatMap { try? AVAudioPlayer(contentsOf: $0) }
 
-    func play(_ event: TimerCue, warning: String, finish: String, finishPlays: Int, volume: Double) {
-        switch event {
+    func play(_ cue: TimerCue, settings: TimerSettings) {
+        switch cue {
         case .minute:
-            play(named: warning, volume: volume)
+            play(named: settings.warningSound, volume: settings.volume)
         case .transition:
-            play(named: "Basso", volume: volume)
+            play(named: "Basso", volume: settings.volume)
         case .finish:
-            play(named: finish, volume: volume, finishPlays: finishPlays)
+            play(named: settings.finishSound, volume: settings.volume, finishPlays: settings.finishSoundPlays)
         case .tick:
-            playTick(volume: volume)
+            playTick(volume: settings.volume)
         }
     }
 
-    func play(named name: String, volume: Double, finishPlays: Int? = nil) {
+    private func play(named name: String, volume: Double, finishPlays: Int? = nil) {
         stopAlert()
         tickPlayer?.stop()
         guard name != Self.silent, volume > 0 else { return }

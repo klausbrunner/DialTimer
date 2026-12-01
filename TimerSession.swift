@@ -22,24 +22,24 @@ final class TimerSession {
         applySettings()
     }
 
-    var durationSeconds: Int? { timerSeconds(settings.duration) }
+    var durationSeconds: Int? { settings.durationInput.seconds }
 
     var canEditDuration: Bool {
         countdown.phase == .ready || countdown.phase == .finished
     }
 
-    var exceedsSequenceLimit: Bool {
-        guard let durationSeconds else { return false }
-        return Countdown.sequenceSeconds(workSeconds: durationSeconds, rounds: settings.rounds,
-                                         breakSeconds: breakSeconds) > maximumTimerSeconds
-    }
+    var exceedsSequenceLimit: Bool { configuredSequence?.exceedsLimit ?? false }
 
     var canIncreaseDuration: Bool {
         canEditDuration ? editableDurationSeconds < maximumTimerSeconds : countdown.canExtend
     }
 
-    private var editableDurationSeconds: Int { timerSeconds(settings.duration, clampingToLimit: true) ?? 0 }
-    private var breakSeconds: Int { min(TimerSettings.maximumBreakMinutes, max(0, settings.breakMinutes)) * 60 }
+    private var editableDurationSeconds: Int { settings.durationInput.editableSeconds }
+
+    private var configuredSequence: TimerSequence? {
+        guard let durationSeconds else { return nil }
+        return TimerSequence(workSeconds: durationSeconds, rounds: settings.rounds, breakSeconds: settings.breakSeconds)
+    }
 
     func setDuration(_ seconds: Int) {
         if countdown.phase == .finished { reset() }
@@ -65,9 +65,9 @@ final class TimerSession {
         case .paused:
             countdown.resume()
         case .ready, .finished:
-            guard let durationSeconds, !exceedsSequenceLimit else { return }
+            guard let sequence = configuredSequence, !sequence.exceedsLimit else { return }
             TimerSounds.shared.stopFinish()
-            countdown.start(seconds: durationSeconds, rounds: settings.rounds, breakSeconds: breakSeconds)
+            countdown.start(sequence)
         }
     }
 
@@ -88,9 +88,7 @@ final class TimerSession {
     }
 
     private func play(_ cue: TimerCue) {
-        TimerSounds.shared.play(cue, warning: settings.warningSound,
-                                finish: settings.finishSound, finishPlays: settings.finishSoundPlays,
-                                volume: settings.volume)
+        TimerSounds.shared.play(cue, settings: settings)
         if cue == .finish && settings.desktopNotifications {
             TimerNotifications.postFinish(label: settings.taskLabel)
         }

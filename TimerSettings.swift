@@ -22,6 +22,9 @@ struct TimerSettings: Codable, Equatable {
     private var savedFinishSoundPlays: Int?
     var volume = 1.0
 
+    var durationInput: DurationInput { DurationInput(duration) }
+    var breakSeconds: Int { min(Self.maximumBreakMinutes, max(0, breakMinutes)) * 60 }
+
     var finishSoundPlays: Int {
         get {
             guard let savedFinishSoundPlays,
@@ -34,8 +37,7 @@ struct TimerSettings: Codable, Equatable {
     static func load() -> Self {
         guard let data = UserDefaults.standard.data(forKey: key),
               var settings = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
-        if timerSeconds(settings.duration) == nil,
-           timerSeconds(settings.duration, clampingToLimit: true) == maximumTimerSeconds {
+        if case .exceedsLimit = settings.durationInput {
             settings.duration = timeString(maximumTimerSeconds)
             settings.save()
         }
